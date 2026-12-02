@@ -38,6 +38,10 @@ body { margin: 0; color: var(--ink); background: var(--yellow); font-family: var
 .walker.is-falling { opacity: 1; animation: walker-fall .58s cubic-bezier(.45,.05,.8,.35) forwards; }
 .walker.is-dropping { opacity: 1; animation: walker-drop 1.1s cubic-bezier(.4,.05,.65,.5) forwards; }
 .walker.is-walking-in { opacity: 1; animation: walker-walk-in var(--walk-in-duration,.5s) linear forwards; }
+.walker.is-jumping { opacity: 1; animation: walker-jump .58s cubic-bezier(.35,.05,.65,.95) forwards; }
+.walker.is-jump-hold { opacity: 1; }
+.walker.is-up-moving { opacity: 1; animation: walker-up-travel var(--up-duration,.9s) cubic-bezier(.4,.05,.25,1) forwards; }
+.walker.is-up { opacity: 1; }
 .walker.is-hip,.walker.is-confused { opacity: 1; }
 .walker-frame,.walker-turn { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .walker-drop { --work-scale-x: .54; --work-scale-y: .54; position: absolute; top: 50%; left: 50%; width: 100px; height: 100px; object-fit: contain; opacity: 0; transform: translate(-50%,-50%); }
@@ -63,6 +67,8 @@ body { margin: 0; color: var(--ink); background: var(--yellow); font-family: var
 .walker.is-hip .walker-hip { opacity: 1; }
 .walker.is-confused .walker-hipques { animation: confusion-first .8s steps(1,end) infinite; }
 .walker.is-confused .walker-hipques2 { animation: confusion-second .8s steps(1,end) infinite; }
+.walker.is-jumping .walker-jump,.walker.is-jump-hold .walker-jump { opacity: 1; }
+.walker.is-up-moving .walker-up,.walker.is-up .walker-up { opacity: 1; }
 @keyframes walker-steps { 0%,33.32% { opacity: 1; } 33.33%,100% { opacity: 0; } }
 @keyframes walker-direction {
   0%,44.99% { transform: scaleX(1); }
@@ -96,6 +102,15 @@ body { margin: 0; color: var(--ink); background: var(--yellow); font-family: var
   100% { transform: translate(var(--drop-x),var(--drop-y)) rotate(0); }
 }
 @keyframes walker-walk-in { from { transform: translateX(0); } to { transform: translateX(var(--walk-in-x)); } }
+@keyframes walker-jump {
+  0% { transform: translate(0,0); }
+  52% { transform: translate(0,-46px); }
+  100% { transform: translate(0,-34px); }
+}
+@keyframes walker-up-travel {
+  from { transform: translate(0,0); }
+  to { transform: translate(var(--up-x),var(--up-y)); }
+}
 @keyframes confusion-first { 0%,49.99% { opacity: 1; } 50%,100% { opacity: 0; } }
 @keyframes confusion-second { 0%,49.99% { opacity: 0; } 50%,100% { opacity: 1; } }
 @keyframes drop-shrink {

@@ -11,6 +11,13 @@ if (accordionList && walker && accordionItems.length) {
     walkerMode: 'idle',
     run: null,
   };
+  let pendingUpTransition = null;
+  const upwardRoutes = new Set([
+    'works>qualifications', 'works>events', 'works>profile', 'works>about',
+    'qualifications>events', 'qualifications>profile', 'qualifications>about',
+    'events>profile', 'events>about',
+    'profile>about',
+  ]);
 
   const getWalkerPosition = (item) => {
     const trigger = item?.querySelector('.accordion-trigger');
@@ -31,6 +38,17 @@ if (accordionList && walker && accordionItems.length) {
     walker.style.left = `${position.left}px`;
     walker.style.top = `${position.top}px`;
     walker.style.setProperty('--walk-distance', `${position.distance}px`);
+  };
+
+  const getCharacterPosition = (item, mode) => {
+    const listRect = accordionList.getBoundingClientRect();
+    const foleImage = mode === 'fole' && item?.querySelector('.fole-hanger img');
+    const rect = foleImage?.getBoundingClientRect() ?? walker.getBoundingClientRect();
+    return {
+      left: rect.left - listRect.left + (rect.width - walker.offsetWidth) / 2,
+      top: rect.top - listRect.top + (rect.height - walker.offsetHeight) / 2,
+      mode,
+    };
   };
 
 
@@ -83,7 +101,7 @@ if (accordionList && walker && accordionItems.length) {
   const clearWalkerModes = () => {
     walker.classList.remove(
       'is-looping', 'is-falling', 'is-dropping', 'is-hip', 'is-confused',
-      'is-walking-in', 'is-facing-left', 'is-facing-right', 'is-jumping', 'is-up-moving', 'is-up'
+      'is-walking-in', 'is-facing-left', 'is-facing-right', 'is-jumping', 'is-jump-hold', 'is-up-moving', 'is-up'
     );
   };
 
@@ -225,6 +243,75 @@ if (accordionList && walker && accordionItems.length) {
     schedule(run, 'expansion', () => finishExpansion(run), getExpansionDuration(panel) + 50);
   };
 
+  const beginUpwardOpen = (item, source) => {
+    const run = beginRun(item, source.mode === 'fole' ? 'up' : 'jumping');
+    clearWalkerModes();
+    walker.style.left = `${source.left}px`;
+    walker.style.top = `${source.top}px`;
+    item.classList.remove('is-fole-active');
+
+    let firstMotionFinished = source.mode === 'fole';
+    let expansionFinished = false;
+    let upTravelStarted = false;
+    let travelStart = { left: source.left, top: source.top };
+
+    const startUpTravel = () => {
+      if (!firstMotionFinished || !expansionFinished || upTravelStarted || !isCurrentRun(run)) return;
+      const listRect = accordionList.getBoundingClientRect();
+      const targetRect = item.querySelector('.fole-hanger img')?.getBoundingClientRect();
+      if (!targetRect) return;
+
+      upTravelStarted = true;
+      const target = {
+        left: targetRect.left - listRect.left + (targetRect.width - walker.offsetWidth) / 2,
+        top: targetRect.top - listRect.top + (targetRect.height - walker.offsetHeight) / 2,
+      };
+      walker.style.left = `${travelStart.left}px`;
+      walker.style.top = `${travelStart.top}px`;
+      walker.style.setProperty('--up-x', `${target.left - travelStart.left}px`);
+      walker.style.setProperty('--up-y', `${target.top - travelStart.top}px`);
+      walker.style.setProperty('--up-duration', `${Math.min(1.5, Math.max(.7, Math.hypot(target.left - travelStart.left, target.top - travelStart.top) / 280))}s`);
+      walker.classList.remove('is-jumping', 'is-jump-hold', 'is-up');
+      walker.classList.add('is-up-moving');
+      state.walkerMode = 'up-moving';
+
+      listenForAnimation(run, 'up', 'walker-up-travel', () => {
+        walker.style.left = `${target.left}px`;
+        walker.style.top = `${target.top}px`;
+        walker.classList.remove('is-up-moving');
+        item.classList.add('is-fole-active');
+        state.walkerMode = 'fole';
+        finishExpansion(run);
+      });
+    };
+
+    if (source.mode === 'work') {
+      walker.classList.add('is-jumping');
+      state.walkerMode = 'jumping';
+      listenForAnimation(run, 'jump', 'walker-jump', () => {
+        const listRect = accordionList.getBoundingClientRect();
+        const rect = walker.getBoundingClientRect();
+        travelStart = { left: rect.left - listRect.left, top: rect.top - listRect.top };
+        walker.style.left = `${travelStart.left}px`;
+        walker.style.top = `${travelStart.top}px`;
+        walker.classList.remove('is-jumping');
+        walker.classList.add('is-jump-hold');
+        state.walkerMode = 'jump-hold';
+        firstMotionFinished = true;
+        startUpTravel();
+      });
+    } else {
+      walker.classList.add('is-up');
+      state.walkerMode = 'up';
+    }
+
+    const panel = item.querySelector('.accordion-panel');
+    schedule(run, 'expansion', () => {
+      expansionFinished = true;
+      startUpTravel();
+    }, getExpansionDuration(panel) + 50);
+  };
+
   const closeOthers = (openedItem) => {
     accordionItems.forEach((item) => {
       if (item !== openedItem && item.open) item.open = false;
@@ -243,21 +330,45 @@ if (accordionList && walker && accordionItems.length) {
   accordionItems.forEach((item) => {
     const trigger = item.querySelector('.accordion-trigger');
 
-    trigger?.addEventListener('click', () => closeOthers(item));
+    trigger?.addEventListener('click', () => {
+      const sourceItem = state.openItem?.open ? state.openItem : accordionItems.find((candidate) => candidate.open);
+      const route = sourceItem ? `${sourceItem.id}>${item.id}` : '';
+
+      if (!item.open && sourceItem && upwardRoutes.has(route)) {
+        const mode = sourceItem.id === 'works' ? 'fole' : 'work';
+        pendingUpTransition = {
+          sourceItem,
+          targetItem: item,
+          position: getCharacterPosition(sourceItem, mode),
+        };
+        // Stop the old fole/drop lifecycle at the handoff boundary. Its queued
+        // toggle event must not reset the character before the new route starts.
+        clearRun(state.run);
+        state.walkerMode = 'transition-pending';
+      } else {
+        pendingUpTransition = null;
+      }
+      closeOthers(item);
+    });
 
     item.addEventListener('toggle', () => {
       if (item.open) {
         state.openItem = item;
         closeOthers(item);
-        beginFole(item);
+        const transition = pendingUpTransition?.targetItem === item ? pendingUpTransition : null;
+        if (transition) pendingUpTransition = null;
+        if (transition) beginUpwardOpen(item, transition.position);
+        else beginFole(item);
         return;
       }
 
       item.classList.remove('is-fole-active');
-      if (state.openItem === item) state.openItem = null;
+      const anotherOpenItem = accordionItems.find((candidate) => candidate !== item && candidate.open);
+      if (state.openItem === item) state.openItem = anotherOpenItem ?? null;
 
       if (state.run?.owner === item) clearRun(state.run);
-      if (state.walkerItem === item) startWalking(item);
+      const isHandoffSource = pendingUpTransition?.sourceItem === item;
+      if (!isHandoffSource && !anotherOpenItem && state.walkerItem === item) startWalking(item);
     });
   });
 
