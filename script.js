@@ -33,6 +33,7 @@ if (accordionList && walker && accordionItems.length) {
     walker.style.setProperty('--walk-distance', `${position.distance}px`);
   };
 
+
   const clearRun = (run) => {
     if (!run) return;
     Object.values(run.timers).forEach((timer) => window.clearTimeout(timer));
@@ -203,6 +204,7 @@ if (accordionList && walker && accordionItems.length) {
     clearWalkerModes();
     if (!reduceMotion) {
       walker.style.left = `${walkerRect.left - listRect.left}px`;
+      walker.style.top = `${walkerRect.top - listRect.top}px`;
       if (hangerRect) {
         item.style.setProperty('--fole-x', `${walkerRect.left + walkerRect.width / 2 - hangerRect.left}px`);
       }
@@ -263,7 +265,9 @@ if (accordionList && walker && accordionItems.length) {
   startWalking(state.walkerItem);
   const syncLayout = () => {
     syncTriggerWidths();
-    moveWalkerTo(state.walkerItem ?? accordionItems[0]);
+    if (state.walkerMode === 'walking' || state.walkerMode === 'idle' || state.walkerMode === 'reduced-motion') {
+      moveWalkerTo(state.walkerItem ?? accordionItems[0]);
+    }
   };
   window.addEventListener('resize', syncLayout);
   document.fonts?.ready.then(syncLayout);
