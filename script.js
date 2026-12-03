@@ -2,6 +2,7 @@ const accordionList = document.querySelector('.accordion-list');
 const walker = document.querySelector('.walker');
 const accordionItems = [...document.querySelectorAll('.accordion-item')];
 const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+const compactLayout = window.matchMedia('(max-width: 600px)');
 const canHoldClosingPanel = CSS.supports('selector(details::details-content)') &&
   CSS.supports('transition-behavior: allow-discrete');
 
@@ -17,6 +18,7 @@ if (accordionList && walker && accordionItems.length) {
     departingItem: null,
     deferredNativeClose: null,
     motion: null,
+    ascentFrame: null,
     timer: null,
   };
 
@@ -56,6 +58,13 @@ if (accordionList && walker && accordionItems.length) {
     const alignedLeft = Math.max(heading.left, Math.min(left, heading.left + heading.distance));
 
     item.style.setProperty('--fole-x', `${alignedLeft - item.offsetLeft + walker.offsetWidth / 2}px`);
+    return alignedLeft;
+  };
+
+  const getHangerTop = (item) => {
+    const spriteStyle = getComputedStyle(item.querySelector('.fole-hanger img'));
+    const itemBottom = item.getBoundingClientRect().bottom - accordionList.getBoundingClientRect().top;
+    return itemBottom + parseFloat(spriteStyle.top) + (parseFloat(spriteStyle.height) - walker.offsetHeight) / 2;
   };
 
   const clearDeparture = () => {
@@ -99,9 +108,9 @@ if (accordionList && walker && accordionItems.length) {
 
     const collapses = item.getAnimations({ subtree: true })
       .filter(({ transitionProperty }) => transitionProperty === 'height' || transitionProperty === 'grid-template-rows');
-    Promise.all(collapses.map((animation) => animation.finished)).then(() => {
+    Promise.allSettled(collapses.map((animation) => animation.finished)).then(() => {
       if (state.departingItem === item && item.classList.contains('is-collapsing')) clearDeparture();
-    }, () => {});
+    });
     return Math.max(0, ...collapses.map((animation) => animation.effect.getComputedTiming().endTime));
   };
 
@@ -116,10 +125,13 @@ if (accordionList && walker && accordionItems.length) {
 
   const stopWalker = () => {
     window.clearTimeout(state.timer);
+    if (state.ascentFrame !== null) window.cancelAnimationFrame(state.ascentFrame);
+    state.ascentFrame = null;
     state.pendingSelection = null;
     state.motion?.cancel();
     state.motion = null;
     walker.style.removeProperty('--walk-delay');
+    walker.style.removeProperty('transform');
     state.hangerItem?.classList.remove('is-fole-active');
     state.hangerItem = null;
   };
@@ -185,7 +197,33 @@ if (accordionList && walker && accordionItems.length) {
     }
   };
 
-  const animateWalker = (start, target, pose, finish, shrink = false, minDuration = 0) => {
+  const animateMobileAscent = (start, duration, getLanding, finish) => {
+    const startedAt = performance.now();
+    const update = (now) => {
+      const progress = Math.min(1, Math.max(0, (now - startedAt) / duration));
+
+      if (progress === 1) {
+        if (state.departingItem?.classList.contains('is-collapsing')) clearDeparture();
+        const landing = getLanding();
+        state.ascentFrame = null;
+        walker.style.removeProperty('transform');
+        setWalkerPosition(landing);
+        finish(landing);
+        return;
+      }
+
+      // The heading can move while the old panel closes. Stop at its current height.
+      const landing = getLanding();
+      const eased = 1 - (1 - progress) ** 2;
+      const dy = Math.min(0, landing.top - start.top) * eased;
+      const dx = (landing.left - start.left) * eased;
+      walker.style.transform = `translate(${dx}px, ${dy}px)`;
+      state.ascentFrame = window.requestAnimationFrame(update);
+    };
+    state.ascentFrame = window.requestAnimationFrame(update);
+  };
+
+  const animateWalker = (start, target, pose, finish, shrink = false, minDuration = 0, getLanding) => {
     const dx = target.left - start.left;
     const dy = target.top - start.top;
     const walking = pose === 'is-walking-in';
@@ -196,6 +234,11 @@ if (accordionList && walker && accordionItems.length) {
     setWalkerPosition(start);
     walker.style.setProperty('--drop-duration', `${duration}ms`);
     setWalkerPose(pose, direction, ...(shrink ? ['is-shrinking'] : []));
+
+    if (pose === 'is-up' && compactLayout.matches && getLanding) {
+      animateMobileAscent(start, duration, getLanding, finish);
+      return;
+    }
 
     const motion = walker.animate(frames, {
       duration,
@@ -208,7 +251,7 @@ if (accordionList && walker && accordionItems.length) {
       state.motion = null;
       setWalkerPosition(target);
       motion.cancel();
-      finish();
+      finish(target);
     }, () => {});
   };
 
@@ -233,9 +276,12 @@ if (accordionList && walker && accordionItems.length) {
     const pose = travelPose(start, target);
     const jump = pose === 'is-up' && !fromHanger && !skipJump;
     const turn = pose === 'is-dropping' && fromWalking;
+    const alignArrival = (destination) => verticalAscent && pose === 'is-up'
+      ? { ...destination, left: start.left }
+      : destination;
     const move = (destination) => {
-      const arrival = verticalAscent && pose === 'is-up' ? { ...destination, left: start.left } : destination;
-      animateWalker(start, arrival, pose, () => finish(arrival, pose), shrinkDrop && pose === 'is-dropping', minDuration);
+      animateWalker(start, alignArrival(destination), pose, (arrival) => finish(arrival, pose),
+        shrinkDrop && pose === 'is-dropping', minDuration, () => alignArrival(getTarget(false)));
     };
 
     if (jump || turn) {
@@ -284,10 +330,12 @@ if (accordionList && walker && accordionItems.length) {
   };
 
   const travelToItem = (item, start, departure) => {
-    const getTarget = () => {
-      positionHanger(item, start.left);
-      const target = getSpritePosition(item.querySelector('.fole-hanger img'));
-      if (departure?.skipJump && state.departingItem?.classList.contains('is-collapsing')) {
+    const getTarget = (settled = true) => {
+      const left = positionHanger(item, start.left);
+      const target = compactLayout.matches
+        ? { left, top: getHangerTop(item) }
+        : getSpritePosition(item.querySelector('.fole-hanger img'));
+      if (settled && departure?.skipJump && state.departingItem?.classList.contains('is-collapsing')) {
         target.top = topAfterClosing(item, target.top, state.departingItem);
       }
       return target;
@@ -315,11 +363,7 @@ if (accordionList && walker && accordionItems.length) {
 
     if (shouldAnimate && previous?.open && !fromHanger && !afterJump) {
       let top = getHeadingPosition(walkingItem, { walking: true }).top;
-      if (item) {
-        const spriteStyle = getComputedStyle(item.querySelector('.fole-hanger img'));
-        top = item.offsetTop + item.offsetHeight + parseFloat(spriteStyle.top) +
-          (parseFloat(spriteStyle.height) - walker.offsetHeight) / 2;
-      }
+      if (item) top = getHangerTop(item);
       // Measure the destination in the layout it will have once the old panel closes.
       if (!(movesDown && canHold)) top = topAfterClosing(item ?? walkingItem, top, previous);
       if (travelPose(start, { top }) === 'is-up') {
@@ -359,9 +403,9 @@ if (accordionList && walker && accordionItems.length) {
       startWalking(walkingItem);
       return;
     }
-    const getDestination = () => {
+    const getDestination = (settled = true) => {
       const target = getHeadingPosition(walkingItem, { walking: true });
-      if (afterJump && state.departingItem === previous) target.top = topAfterClosing(walkingItem, target.top, previous);
+      if (settled && afterJump && state.departingItem === previous) target.top = topAfterClosing(walkingItem, target.top, previous);
       return target;
     };
     travelWalker(start, getDestination, (target, pose) => startWalking(walkingItem, target.left, pose === 'is-up' && facingLeft), {
@@ -398,6 +442,8 @@ if (accordionList && walker && accordionItems.length) {
     if (referenceTrigger) {
       accordionList.style.setProperty('--trigger-width', `${referenceTrigger.getBoundingClientRect().width}px`);
     }
+
+    if (state.ascentFrame !== null) return;
 
     if (state.openItem?.classList.contains('is-travelling')) {
       if (walker.matches('.is-jumping, .is-turning')) return;
