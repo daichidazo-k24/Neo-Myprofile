@@ -189,6 +189,7 @@ body { margin: 0; color: var(--ink); background: var(--paper); font-family: var(
 
 @media (max-width: 600px) {
   .masthead { min-height: clamp(185px, 49vw, 280px); }
+  .github-link { left: calc(75% + 12px); }
   .accordion-section { padding: 5px 5vw 32px; }
   .accordion-list { --fole-size: 88px; }
   .accordion-item { margin: 29px 0; }
