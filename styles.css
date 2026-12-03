@@ -9,14 +9,13 @@
 }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-body { margin: 0; color: var(--ink); background: var(--yellow); font-family: var(--font); font-size: 15px; line-height: 1.75; }
+html { background: var(--paper); scroll-behavior: smooth; }
+body { margin: 0; color: var(--ink); background: var(--paper); font-family: var(--font); font-size: 15px; line-height: 1.75; }
 .skip-link { position: fixed; z-index: 5; left: 12px; top: 12px; padding: 10px 16px; background: var(--ink); color: white; transform: translateY(-160%); }
 .skip-link:focus { transform: translateY(0); }
 .page { width: 100%; min-height: 100vh; margin: 0; padding: 0; overflow: hidden; background: var(--paper); }
 
 .masthead { position: relative; display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: clamp(190px, 31vw, 340px); padding: 12px 2.5vw 0; }
-.avatar-placeholder { position: absolute; z-index: 2; top: 50%; left: 50%; display: block; width: clamp(82px, 15vw, 158px); aspect-ratio: 1; border: 2px solid var(--ink); border-radius: 50%; background: var(--yellow); transform: translate(-50%,-50%); }
 .wordmark,.profile-lockup { position: relative; display: flex; align-items: center; justify-content: flex-start; gap: .1em; width: 100%; margin: 0; font-weight: 800; line-height: .91; letter-spacing: .02em; }
 .wordmark { font-size: clamp(70px, 17vw, 190px); }
 .profile-lockup { margin-top: 2px; font-size: clamp(57px, 14vw, 150px); }
@@ -34,8 +33,8 @@ body { margin: 0; color: var(--ink); background: var(--yellow); font-family: var
 .exclaim { padding-left: 1px; }
 
 .walker { position: absolute; z-index: 4; top: 0; left: 0; width: 54px; height: 62px; opacity: 0; pointer-events: none; transform: translateX(0); }
-.walker.is-looping { --walk-period: 7.5s; --walk-delay: calc(var(--walk-period) * var(--walk-phase, 0)); opacity: 1; animation: walker-traverse var(--walk-period) linear var(--walk-delay) infinite; }
-.walker.is-falling,.walker.is-dropping,.walker.is-walking-in,.walker.is-jumping,.walker.is-up { opacity: 1; }
+.walker.is-looping { opacity: 1; }
+.walker.is-dropping,.walker.is-walking-in,.walker.is-turning,.walker.is-jumping,.walker.is-up { opacity: 1; }
 .walker.is-hip,.walker.is-confused { opacity: 1; }
 .walker-frame,.walker-turn { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .walker-drop { position: absolute; top: 50%; left: 50%; width: var(--fole-size); height: var(--fole-size); object-fit: contain; opacity: 0; transform: translate(-50%,-50%); }
@@ -43,43 +42,35 @@ body { margin: 0; color: var(--ink); background: var(--yellow); font-family: var
 .walker-frame { --step-delay: 0s; opacity: 0; }
 .walker-two { --step-delay: .24s; }
 .walker-three { --step-delay: .48s; }
-.walker.is-looping .walker-frame { animation: walker-steps .72s steps(1,end) var(--step-delay) infinite, walker-direction var(--walk-period) linear var(--walk-delay) infinite; }
-.walker.is-falling .walker-frame,.walker.is-walking-in .walker-frame { animation: walker-steps .72s steps(1,end) var(--step-delay) infinite; }
+.walker.is-looping .walker-frame { animation: walker-steps .72s steps(1,end) var(--step-delay) infinite, walker-direction var(--walk-period) step-end var(--walk-delay) infinite; }
+.walker.is-walking-in .walker-frame { animation: walker-steps .72s steps(1,end) var(--step-delay) infinite; }
 .walker.is-dropping .walker-drop { opacity: 1; }
 .walker.is-shrinking .walker-drop { animation: drop-shrink var(--drop-duration) cubic-bezier(.3,.12,.3,1) forwards; }
 .walker.is-facing-left .walker-frame { transform: scaleX(-1); }
 .walker.is-facing-right .walker-frame { transform: scaleX(1); }
 .walker-turn { opacity: 0; }
 .walker.is-looping .walker-turn { animation: walker-turning var(--walk-period) linear var(--walk-delay) infinite; }
+.walker.is-turning .walker-turn { opacity: 1; }
 .walker.is-hip .walker-hip { opacity: 1; }
 .walker.is-confused .walker-hipques { animation: confusion-first .8s steps(1,end) infinite; }
 .walker.is-confused .walker-hipques2 { animation: confusion-second .8s steps(1,end) infinite; }
 .walker.is-jumping .walker-jump,.walker.is-up .walker-up { opacity: 1; }
 @keyframes walker-steps { 0%,35% { opacity: 1; } 35.01%,100% { opacity: 0; } }
 @keyframes walker-direction {
-  0%,44.99% { transform: scaleX(1); }
-  45% { transform: scaleX(1); }
-  47.5% { transform: scaleX(.35); }
-  50%,94.99% { transform: scaleX(-1); }
-  95% { transform: scaleX(-1); }
-  97.5% { transform: scaleX(-.35); }
-  100% { transform: scaleX(1); }
+  0% { visibility: inherit; transform: scaleX(1); }
+  47% { visibility: hidden; }
+  50% { visibility: inherit; transform: scaleX(-1); }
+  97% { visibility: hidden; }
+  100% { visibility: inherit; transform: scaleX(1); }
 }
 @keyframes walker-turning {
-  0%,44.99% { opacity: 0; transform: scaleX(1); }
-  45% { opacity: 1; transform: scaleX(1); }
-  47.5% { opacity: 1; transform: scaleX(.35); }
-  50%,94.99% { opacity: 0; transform: scaleX(-1); }
-  95% { opacity: 1; transform: scaleX(-1); }
-  97.5% { opacity: 1; transform: scaleX(-.35); }
+  0% { opacity: 0; transform: scaleX(1); animation-timing-function: step-end; }
+  47% { opacity: 1; transform: scaleX(1); }
+  48.5% { opacity: 1; transform: scaleX(.35); animation-timing-function: step-end; }
+  50% { opacity: 0; transform: scaleX(-1); animation-timing-function: step-end; }
+  97% { opacity: 1; transform: scaleX(-1); }
+  98.5% { opacity: 1; transform: scaleX(-.35); animation-timing-function: step-end; }
   100% { opacity: 0; transform: scaleX(1); }
-}
-@keyframes walker-traverse {
-  0%,3% { transform: translateX(0) translateY(0); }
-  45% { transform: translateX(var(--walk-distance, 150px)) translateY(-2px); }
-  50% { transform: translateX(var(--walk-distance, 150px)) translateY(0); }
-  95% { transform: translateX(0) translateY(-2px); }
-  100% { transform: translateX(0) translateY(0); }
 }
 @keyframes confusion-first { 0%,49.99% { opacity: 1; } 50%,100% { opacity: 0; } }
 @keyframes confusion-second { 0%,49.99% { opacity: 0; } 50%,100% { opacity: 1; } }

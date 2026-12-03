@@ -6,6 +6,8 @@ const canHoldClosingPanel = CSS.supports('selector(details::details-content)') &
   CSS.supports('transition-behavior: allow-discrete');
 
 if (accordionList && walker && accordionItems.length) {
+  const walkCycleDuration = 7500;
+  const roleBeforeDropDuration = Math.round(220 * 2 / 3);
   const state = {
     openItem: null,
     walkerItem: accordionItems[0],
@@ -17,13 +19,17 @@ if (accordionList && walker && accordionItems.length) {
 
   const nextItem = (item) => accordionItems[accordionItems.indexOf(item) + 1];
 
-  const getHeadingPosition = (item) => {
+  const getHeadingPosition = (item, { walking = false } = {}) => {
     const trigger = item.querySelector('.accordion-trigger');
+    const { width, height } = trigger.getBoundingClientRect();
+    const walkerWidth = walker.offsetWidth;
+    // The walking path follows the straight top edge between the two rounded ends.
+    const edgeInset = walking ? Math.min(width, height) / 2 : walkerWidth * .39;
 
     return {
-      left: item.offsetLeft + trigger.offsetLeft + 14,
+      left: item.offsetLeft + trigger.offsetLeft + edgeInset - walkerWidth / 2,
       top: item.offsetTop + trigger.offsetTop - walker.offsetHeight + 25,
-      distance: Math.max(0, trigger.offsetWidth - walker.offsetWidth - 28),
+      distance: Math.max(0, width - 2 * edgeInset),
     };
   };
 
@@ -84,24 +90,58 @@ if (accordionList && walker && accordionItems.length) {
     window.clearTimeout(state.timer);
     state.motion?.cancel();
     state.motion = null;
-    walker.style.removeProperty('--walk-phase');
+    walker.style.removeProperty('--walk-delay');
     state.hangerItem?.classList.remove('is-fole-active');
     state.hangerItem = null;
   };
 
   const startWalking = (item, resumeLeft) => {
     state.walkerItem = item;
-    const position = getHeadingPosition(item);
+    const position = getHeadingPosition(item, { walking: true });
     setWalkerPosition(position);
-    walker.style.setProperty('--walk-distance', `${position.distance}px`);
 
-    if (resumeLeft !== undefined && position.distance > 0) {
-      const progress = Math.max(0, Math.min(1, (resumeLeft - position.left) / position.distance));
-      // walker-traverse moves from left to right between 3% and 45% of the loop.
-      walker.style.setProperty('--walk-phase', `${-(.03 + .42 * progress)}`);
+    if (motionPreference.matches) {
+      setWalkerPose();
+      return;
     }
 
+    const forwardStart = .03;
+    const rightEdge = .45;
+    const frames = [
+      { offset: 0, transform: 'translate(0, 0)' },
+      { offset: forwardStart, transform: 'translate(0, 0)' },
+      { offset: rightEdge, transform: `translate(${position.distance}px, -2px)` },
+      { offset: .5, transform: `translate(${position.distance}px, 0)` },
+      { offset: .95, transform: 'translate(0, -2px)' },
+      { offset: 1, transform: 'translate(0, 0)' },
+    ];
+
+    if (state.motion && walker.classList.contains('is-looping')) {
+      state.motion.effect.setKeyframes(frames);
+      return;
+    }
+
+    const progress = resumeLeft === undefined || position.distance === 0
+      ? 0
+      : Math.max(0, Math.min(1, (resumeLeft - position.left) / position.distance));
+    const phase = resumeLeft === undefined ? 0 : forwardStart + (rightEdge - forwardStart) * progress;
+    const delay = -phase * walkCycleDuration;
+    walker.style.setProperty('--walk-period', `${walkCycleDuration}ms`);
+    walker.style.setProperty('--walk-delay', `${delay}ms`);
     setWalkerPose('is-looping');
+
+    const motion = walker.animate(frames, { id: 'walker-traverse', duration: walkCycleDuration, delay, iterations: Infinity });
+    state.motion = motion;
+    const startTime = document.timeline.currentTime;
+    if (startTime === null) return;
+
+    // Start the movement and sprite changes on the same frame, including after resuming mid-walk.
+    motion.startTime = startTime;
+    for (const animation of walker.getAnimations({ subtree: true })) {
+      if (animation.animationName === 'walker-direction' || animation.animationName === 'walker-turning') {
+        animation.startTime = startTime;
+      }
+    }
   };
 
   const animateWalker = (start, target, pose, finish, shrink = false) => {
@@ -131,28 +171,30 @@ if (accordionList && walker && accordionItems.length) {
     }, () => {});
   };
 
-  const travelPose = (start, target, fromHanger) => {
+  const travelPose = (start, target) => {
     const dy = target.top - start.top;
     if (dy < -12) return 'is-up';
-    if (dy > 12) return fromHanger ? 'is-dropping' : 'is-falling';
+    if (dy > 12) return 'is-dropping';
     return 'is-walking-in';
   };
 
-  const travelWalker = (start, getTarget, finish, { fromHanger, skipJump = false, shrinkDrop = false }) => {
+  const travelWalker = (start, getTarget, finish, { fromHanger, fromWalking, skipJump, shrinkDrop } = {}) => {
     const target = getTarget();
-    const pose = travelPose(start, target, fromHanger);
+    const pose = travelPose(start, target);
+    const jump = pose === 'is-up' && !fromHanger && !skipJump;
+    const turn = pose === 'is-dropping' && fromWalking;
+    const move = (destination) => {
+      animateWalker(start, destination, pose, () => finish(destination), shrinkDrop && pose === 'is-dropping');
+    };
 
-    if (pose === 'is-up' && !fromHanger && !skipJump) {
+    if (jump || turn) {
       setWalkerPosition(start);
-      setWalkerPose('is-jumping');
-      state.timer = window.setTimeout(() => {
-        const destination = getTarget();
-        animateWalker(start, destination, 'is-up', () => finish(destination));
-      }, 1000);
+      setWalkerPose(jump ? 'is-jumping' : 'is-turning');
+      state.timer = window.setTimeout(() => move(getTarget()), jump ? 1000 : roleBeforeDropDuration);
       return;
     }
 
-    animateWalker(start, target, pose, () => finish(target), shrinkDrop && pose === 'is-dropping');
+    move(target);
   };
 
   const dropToNextHeading = (item) => {
@@ -160,7 +202,7 @@ if (accordionList && walker && accordionItems.length) {
 
     const next = nextItem(item);
     const start = getCharacterPosition();
-    const heading = getHeadingPosition(next);
+    const heading = getHeadingPosition(next, { walking: true });
     const target = { left: Math.max(heading.left, Math.min(start.left, heading.left + heading.distance)), top: heading.top };
     stopWalker();
     state.walkerItem = next;
@@ -190,12 +232,12 @@ if (accordionList && walker && accordionItems.length) {
     }
   };
 
-  const travelToItem = (item, start, fromHanger, skipJump = false) => {
+  const travelToItem = (item, start, departure) => {
     const getTarget = () => {
       positionHanger(item, start.left);
       return getSpritePosition(item.querySelector('.fole-hanger img'));
     };
-    travelWalker(start, getTarget, (target) => revealItem(item, target.left), { fromHanger, skipJump });
+    travelWalker(start, getTarget, (target) => revealItem(item, target.left), departure);
   };
 
   const selectItem = (item, animate = true) => {
@@ -206,6 +248,7 @@ if (accordionList && walker && accordionItems.length) {
     // Read the visible sprite's position before closing its panel or cancelling its animation.
     const start = shouldAnimate ? getCharacterPosition() : null;
     const fromHanger = Boolean(state.hangerItem);
+    const fromWalking = walker.matches('.is-looping, .is-walking-in');
     const walkingItem = previous && state.walkerItem === previous ? nextItem(previous) ?? previous : state.walkerItem;
     stopWalker();
     clearDeparture();
@@ -232,7 +275,7 @@ if (accordionList && walker && accordionItems.length) {
       item.classList.toggle('is-travelling', shouldAnimate);
       item.open = true;
       state.walkerItem = item;
-      if (shouldAnimate) travelToItem(item, start, fromHanger);
+      if (shouldAnimate) travelToItem(item, start, { fromHanger, fromWalking });
       else revealItem(item, getHeadingPosition(item).left);
       return;
     }
@@ -242,8 +285,9 @@ if (accordionList && walker && accordionItems.length) {
       startWalking(walkingItem);
       return;
     }
-    travelWalker(start, () => getHeadingPosition(walkingItem), () => startWalking(walkingItem), {
+    travelWalker(start, () => getHeadingPosition(walkingItem, { walking: true }), (target) => startWalking(walkingItem, target.left), {
       fromHanger,
+      fromWalking,
       shrinkDrop: true,
     });
   };
@@ -272,11 +316,11 @@ if (accordionList && walker && accordionItems.length) {
     }
 
     if (state.openItem?.classList.contains('is-travelling')) {
-      if (walker.classList.contains('is-jumping')) return;
+      if (walker.matches('.is-jumping, .is-turning')) return;
       const start = getCharacterPosition();
       const ascending = walker.classList.contains('is-up');
       stopWalker();
-      travelToItem(state.openItem, start, false, ascending);
+      travelToItem(state.openItem, start, { skipJump: ascending });
     } else if (state.hangerItem) {
       positionHanger(state.hangerItem, getCharacterPosition().left);
     } else if (walker.classList.contains('is-looping')) {
