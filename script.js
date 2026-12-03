@@ -15,6 +15,7 @@ if (accordionList && walker && accordionItems.length) {
     walkerItem: accordionItems[0],
     hangerItem: null,
     departingItem: null,
+    deferredNativeClose: null,
     motion: null,
     timer: null,
   };
@@ -60,6 +61,11 @@ if (accordionList && walker && accordionItems.length) {
   const clearDeparture = () => {
     const item = state.departingItem;
     if (!item) return;
+    if (state.deferredNativeClose) {
+      item.open = false;
+      if (state.deferredNativeClose.name !== null) item.setAttribute('name', state.deferredNativeClose.name);
+      state.deferredNativeClose = null;
+    }
     item.classList.remove('is-departing', 'is-collapsing');
     item.style.removeProperty('--departing-panel-height');
     item.style.removeProperty('--departing-hanger-height');
@@ -67,7 +73,7 @@ if (accordionList && walker && accordionItems.length) {
     state.departingItem = null;
   };
 
-  const holdDeparture = (item) => {
+  const holdDeparture = (item, keepOpen = false) => {
     const panel = item.querySelector('.accordion-panel');
     const hanger = item.querySelector('.fole-hanger');
     const panelHeight = panel.getBoundingClientRect().height;
@@ -77,6 +83,11 @@ if (accordionList && walker && accordionItems.length) {
     item.classList.add('is-departing');
     panel.inert = true;
     state.departingItem = item;
+    if (keepOpen) {
+      // Keep the content renderable during collapse on browsers without ::details-content.
+      state.deferredNativeClose = { name: item.getAttribute('name') };
+      item.removeAttribute('name');
+    }
   };
 
   const collapseDeparture = () => {
@@ -299,7 +310,8 @@ if (accordionList && walker && accordionItems.length) {
     stopWalker();
     clearDeparture();
     const movesDown = previous && item && accordionItems.indexOf(item) > accordionItems.indexOf(previous);
-    const canHold = shouldAnimate && canHoldClosingPanel && previous?.open && !previous.classList.contains('is-travelling');
+    const canAnimateDeparture = shouldAnimate && previous?.open && !previous.classList.contains('is-travelling');
+    const canHold = canAnimateDeparture && canHoldClosingPanel;
 
     if (shouldAnimate && previous?.open && !fromHanger && !afterJump) {
       let top = getHeadingPosition(walkingItem, { walking: true }).top;
@@ -324,8 +336,9 @@ if (accordionList && walker && accordionItems.length) {
 
     if (previous) {
       // Preserve the panel's size for a timed collapse or to keep a lower heading in place.
-      if (canHold && (movesDown || afterJump)) holdDeparture(previous);
-      previous.open = false;
+      const keepOpen = afterJump && canAnimateDeparture && !canHoldClosingPanel;
+      if ((canHold && movesDown) || (canAnimateDeparture && afterJump)) holdDeparture(previous, keepOpen);
+      if (!keepOpen) previous.open = false;
       previous.classList.remove('is-travelling');
     }
 
@@ -367,11 +380,13 @@ if (accordionList && walker && accordionItems.length) {
     item.querySelector('.accordion-trigger').addEventListener('click', (event) => {
       if (event.defaultPrevented) return;
       event.preventDefault();
-      selectItem(item.open ? null : item);
+      const selected = item.open && (state.departingItem !== item || !state.deferredNativeClose);
+      selectItem(selected ? null : item);
     });
 
     // Reconcile native open changes without replaying a transition already started by a click.
     item.addEventListener('toggle', () => {
+      if (state.deferredNativeClose && state.departingItem === item) return;
       if (item.open) selectItem(item, false);
       else if (state.openItem === item) syncSelection();
     });
