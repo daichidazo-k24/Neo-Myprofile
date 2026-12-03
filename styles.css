@@ -11,9 +11,49 @@
 * { box-sizing: border-box; }
 html { background: var(--paper); scroll-behavior: smooth; }
 body { margin: 0; color: var(--ink); background: var(--paper); font-family: var(--font); font-size: 15px; line-height: 1.75; }
-.skip-link { position: fixed; z-index: 5; left: 12px; top: 12px; padding: 10px 16px; background: var(--ink); color: white; transform: translateY(-160%); }
+.skip-link {
+  position: fixed;
+  z-index: 5;
+  left: 12px;
+  top: 12px;
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  padding: 10px 16px;
+  background: var(--ink);
+  color: white;
+  transform: translateY(-160%);
+  transform: translateY(calc(-160% - env(safe-area-inset-top, 0px)));
+}
 .skip-link:focus { transform: translateY(0); }
-.page { width: 100%; min-height: 100vh; margin: 0; padding: 0; overflow: hidden; background: var(--paper); }
+.page {
+  width: 100%;
+  min-height: 100vh;
+  margin: 0;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+           env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  overflow: hidden;
+  background: var(--paper);
+}
+
+.viewport-edge { display: none; }
+@supports (-webkit-touch-callout: none) and (-webkit-background-clip: text) {
+  @media (hover: none) and (pointer: coarse) {
+    /* Give WebKit a solid edge color for its toolbar without painting a bar over the page. */
+    .viewport-edge {
+      position: fixed;
+      z-index: 6;
+      display: block;
+      inset-inline: 0;
+      height: 12px;
+      background-color: var(--paper);
+      -webkit-background-clip: text;
+      background-clip: text;
+      pointer-events: none;
+    }
+    .viewport-edge-top { top: 0; }
+    .viewport-edge-bottom { bottom: 0; }
+  }
+}
 
 .masthead { position: relative; display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: clamp(190px, 31vw, 340px); padding: 12px 2.5vw 0; }
 .wordmark,.profile-lockup { position: relative; display: flex; align-items: center; justify-content: flex-start; gap: .1em; width: 100%; margin: 0; font-weight: 800; line-height: .91; letter-spacing: .02em; }
