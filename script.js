@@ -7,9 +7,11 @@ const canHoldClosingPanel = CSS.supports('selector(details::details-content)') &
 
 if (accordionList && walker && accordionItems.length) {
   const walkCycleDuration = 7500;
+  const jumpHoldDuration = 1000;
   const roleBeforeDropDuration = Math.round(220 * 2 / 3);
   const state = {
     openItem: null,
+    pendingSelection: null,
     walkerItem: accordionItems[0],
     hangerItem: null,
     departingItem: null,
@@ -65,9 +67,23 @@ if (accordionList && walker && accordionItems.length) {
     state.departingItem = null;
   };
 
+  const holdDeparture = (item) => {
+    const panel = item.querySelector('.accordion-panel');
+    const hanger = item.querySelector('.fole-hanger');
+    const panelHeight = panel.getBoundingClientRect().height;
+    const hangerHeight = hanger.getBoundingClientRect().height;
+    item.style.setProperty('--departing-panel-height', `${panelHeight}px`);
+    item.style.setProperty('--departing-hanger-height', `${hangerHeight}px`);
+    item.classList.add('is-departing');
+    panel.inert = true;
+    state.departingItem = item;
+  };
+
   const collapseDeparture = () => {
     const item = state.departingItem;
-    if (!item) return;
+    if (!item) return 0;
+    // Commit the held pixel heights before transitioning them to zero.
+    item.getBoundingClientRect();
     item.classList.replace('is-departing', 'is-collapsing');
 
     const collapses = item.getAnimations({ subtree: true })
@@ -75,6 +91,7 @@ if (accordionList && walker && accordionItems.length) {
     Promise.all(collapses.map((animation) => animation.finished)).then(() => {
       if (state.departingItem === item && item.classList.contains('is-collapsing')) clearDeparture();
     }, () => {});
+    return Math.max(0, ...collapses.map((animation) => animation.effect.getComputedTiming().endTime));
   };
 
   const setWalkerPosition = ({ left, top }) => {
@@ -88,6 +105,7 @@ if (accordionList && walker && accordionItems.length) {
 
   const stopWalker = () => {
     window.clearTimeout(state.timer);
+    state.pendingSelection = null;
     state.motion?.cancel();
     state.motion = null;
     walker.style.removeProperty('--walk-delay');
@@ -156,11 +174,11 @@ if (accordionList && walker && accordionItems.length) {
     }
   };
 
-  const animateWalker = (start, target, pose, finish, shrink = false) => {
+  const animateWalker = (start, target, pose, finish, shrink = false, minDuration = 0) => {
     const dx = target.left - start.left;
     const dy = target.top - start.top;
     const walking = pose === 'is-walking-in';
-    const duration = Math.min(680, Math.max(walking ? 140 : 240, Math.hypot(dx, dy) * 1.3));
+    const duration = Math.max(minDuration, Math.min(680, Math.max(walking ? 140 : 240, Math.hypot(dx, dy) * 1.3)));
     const frames = [{ transform: 'none' }, { transform: `translate(${dx}px, ${dy}px)` }];
     const direction = dx < 0 ? 'is-facing-left' : 'is-facing-right';
 
@@ -190,20 +208,29 @@ if (accordionList && walker && accordionItems.length) {
     return 'is-walking-in';
   };
 
-  const travelWalker = (start, getTarget, finish, { fromHanger, fromWalking, skipJump, shrinkDrop, verticalAscent } = {}) => {
+  const topAfterClosing = (item, top, closingItem) => {
+    if (accordionItems.indexOf(item) <= accordionItems.indexOf(closingItem)) return top;
+    const panelHeight = closingItem.querySelector('.accordion-panel').getBoundingClientRect().height;
+    const hangerHeight = closingItem.querySelector('.fole-hanger').getBoundingClientRect().height;
+    return top - panelHeight - hangerHeight;
+  };
+
+  const travelWalker = (start, getTarget, finish, {
+    fromHanger, fromWalking, skipJump, shrinkDrop, verticalAscent, minDuration,
+  } = {}) => {
     const target = getTarget();
     const pose = travelPose(start, target);
     const jump = pose === 'is-up' && !fromHanger && !skipJump;
     const turn = pose === 'is-dropping' && fromWalking;
     const move = (destination) => {
       const arrival = verticalAscent && pose === 'is-up' ? { ...destination, left: start.left } : destination;
-      animateWalker(start, arrival, pose, () => finish(arrival, pose), shrinkDrop && pose === 'is-dropping');
+      animateWalker(start, arrival, pose, () => finish(arrival, pose), shrinkDrop && pose === 'is-dropping', minDuration);
     };
 
     if (jump || turn) {
       setWalkerPosition(start);
       setWalkerPose(jump ? 'is-jumping' : 'is-turning');
-      state.timer = window.setTimeout(() => move(getTarget()), jump ? 1000 : roleBeforeDropDuration);
+      state.timer = window.setTimeout(() => move(getTarget()), jump ? jumpHoldDuration : roleBeforeDropDuration);
       return;
     }
 
@@ -248,49 +275,68 @@ if (accordionList && walker && accordionItems.length) {
   const travelToItem = (item, start, departure) => {
     const getTarget = () => {
       positionHanger(item, start.left);
-      return getSpritePosition(item.querySelector('.fole-hanger img'));
+      const target = getSpritePosition(item.querySelector('.fole-hanger img'));
+      if (departure?.skipJump && state.departingItem?.classList.contains('is-collapsing')) {
+        target.top = topAfterClosing(item, target.top, state.departingItem);
+      }
+      return target;
     };
     travelWalker(start, getTarget, (target) => revealItem(item, target.left), departure);
   };
 
-  const selectItem = (item, animate = true) => {
+  const selectItem = (item, animate = true, afterJump) => {
     const previous = state.openItem;
-    if (previous === item) return;
+    if (previous === item || (animate && !afterJump && state.pendingSelection?.item === item)) return;
     const shouldAnimate = animate && !motionPreference.matches;
 
     // Read the visible sprite's position before closing its panel or cancelling its animation.
     const start = shouldAnimate ? getCharacterPosition() : null;
     const fromHanger = Boolean(state.hangerItem);
     const fromWalking = walker.matches('.is-looping, .is-walking-in');
-    const facingLeft = fromWalking && (walker.classList.contains('is-facing-left') ||
-      (state.motion?.id === 'walker-traverse' && state.motion.effect.getComputedTiming().progress >= .5));
+    const facingLeft = afterJump?.facingLeft ?? (fromWalking && (walker.classList.contains('is-facing-left') ||
+      (state.motion?.id === 'walker-traverse' && state.motion.effect.getComputedTiming().progress >= .5)));
     const walkingItem = previous && state.walkerItem === previous ? nextItem(previous) ?? previous : state.walkerItem;
     stopWalker();
     clearDeparture();
-    if (previous) {
-      // Hold the old panel until arrival so a lower heading cannot jump above the departing sprite.
-      const movesDown = item && accordionItems.indexOf(item) > accordionItems.indexOf(previous);
-      if (shouldAnimate && canHoldClosingPanel && movesDown && previous.open && !previous.classList.contains('is-travelling')) {
-        const panel = previous.querySelector('.accordion-panel');
-        const hanger = previous.querySelector('.fole-hanger');
-        const panelHeight = panel.getBoundingClientRect().height;
-        const hangerHeight = hanger.getBoundingClientRect().height;
-        previous.style.setProperty('--departing-panel-height', `${panelHeight}px`);
-        previous.style.setProperty('--departing-hanger-height', `${hangerHeight}px`);
-        previous.classList.add('is-departing');
-        panel.inert = true;
-        state.departingItem = previous;
+    const movesDown = previous && item && accordionItems.indexOf(item) > accordionItems.indexOf(previous);
+    const canHold = shouldAnimate && canHoldClosingPanel && previous?.open && !previous.classList.contains('is-travelling');
+
+    if (shouldAnimate && previous?.open && !fromHanger && !afterJump) {
+      let top = getHeadingPosition(walkingItem, { walking: true }).top;
+      if (item) {
+        const spriteStyle = getComputedStyle(item.querySelector('.fole-hanger img'));
+        top = item.offsetTop + item.offsetHeight + parseFloat(spriteStyle.top) +
+          (parseFloat(spriteStyle.height) - walker.offsetHeight) / 2;
       }
+      // Measure the destination in the layout it will have once the old panel closes.
+      if (!(movesDown && canHold)) top = topAfterClosing(item ?? walkingItem, top, previous);
+      if (travelPose(start, { top }) === 'is-up') {
+        const pending = { item };
+        state.pendingSelection = pending;
+        setWalkerPosition(start);
+        setWalkerPose('is-jumping');
+        state.timer = window.setTimeout(() => {
+          if (state.pendingSelection === pending) selectItem(item, true, { facingLeft });
+        }, jumpHoldDuration);
+        return;
+      }
+    }
+
+    if (previous) {
+      // Preserve the panel's size for a timed collapse or to keep a lower heading in place.
+      if (canHold && (movesDown || afterJump)) holdDeparture(previous);
       previous.open = false;
       previous.classList.remove('is-travelling');
     }
 
+    const skipJump = Boolean(afterJump);
+    const minDuration = skipJump ? collapseDeparture() : 0;
     state.openItem = item;
     if (item) {
       item.classList.toggle('is-travelling', shouldAnimate);
       item.open = true;
       state.walkerItem = item;
-      if (shouldAnimate) travelToItem(item, start, { fromHanger, fromWalking });
+      if (shouldAnimate) travelToItem(item, start, { fromHanger, fromWalking, skipJump, minDuration });
       else revealItem(item, getHeadingPosition(item).left);
       return;
     }
@@ -300,10 +346,16 @@ if (accordionList && walker && accordionItems.length) {
       startWalking(walkingItem);
       return;
     }
-    const getDestination = () => getHeadingPosition(walkingItem, { walking: true });
+    const getDestination = () => {
+      const target = getHeadingPosition(walkingItem, { walking: true });
+      if (afterJump && state.departingItem === previous) target.top = topAfterClosing(walkingItem, target.top, previous);
+      return target;
+    };
     travelWalker(start, getDestination, (target, pose) => startWalking(walkingItem, target.left, pose === 'is-up' && facingLeft), {
       fromHanger,
       fromWalking,
+      skipJump,
+      minDuration,
       shrinkDrop: true,
       verticalAscent: true,
     });
@@ -351,6 +403,10 @@ if (accordionList && walker && accordionItems.length) {
   window.addEventListener('resize', syncLayout);
   document.fonts?.ready.then(syncLayout);
   motionPreference.addEventListener('change', () => {
+    if (state.pendingSelection) {
+      selectItem(state.pendingSelection.item, false);
+      return;
+    }
     stopWalker();
     clearDeparture();
     if (state.openItem) {
