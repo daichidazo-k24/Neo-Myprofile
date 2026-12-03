@@ -95,7 +95,7 @@ if (accordionList && walker && accordionItems.length) {
     state.hangerItem = null;
   };
 
-  const startWalking = (item, resumeLeft) => {
+  const startWalking = (item, resumeLeft, facingLeft = false) => {
     state.walkerItem = item;
     const position = getHeadingPosition(item, { walking: true });
     setWalkerPosition(position);
@@ -105,14 +105,23 @@ if (accordionList && walker && accordionItems.length) {
       return;
     }
 
+    const alignedLeft = Math.max(position.left, Math.min(resumeLeft ?? position.left, position.left + position.distance));
+    if (resumeLeft !== undefined && Math.abs(resumeLeft - alignedLeft) > .5) {
+      animateWalker({ left: resumeLeft, top: position.top }, { left: alignedLeft, top: position.top }, 'is-walking-in',
+        () => startWalking(item, alignedLeft, resumeLeft > alignedLeft));
+      return;
+    }
+
     const forwardStart = .03;
     const rightEdge = .45;
+    const returnStart = .5;
+    const leftEdge = .95;
     const frames = [
       { offset: 0, transform: 'translate(0, 0)' },
       { offset: forwardStart, transform: 'translate(0, 0)' },
       { offset: rightEdge, transform: `translate(${position.distance}px, -2px)` },
-      { offset: .5, transform: `translate(${position.distance}px, 0)` },
-      { offset: .95, transform: 'translate(0, -2px)' },
+      { offset: returnStart, transform: `translate(${position.distance}px, 0)` },
+      { offset: leftEdge, transform: 'translate(0, -2px)' },
       { offset: 1, transform: 'translate(0, 0)' },
     ];
 
@@ -121,10 +130,13 @@ if (accordionList && walker && accordionItems.length) {
       return;
     }
 
-    const progress = resumeLeft === undefined || position.distance === 0
-      ? 0
-      : Math.max(0, Math.min(1, (resumeLeft - position.left) / position.distance));
-    const phase = resumeLeft === undefined ? 0 : forwardStart + (rightEdge - forwardStart) * progress;
+    let phase = 0;
+    if (resumeLeft !== undefined && position.distance > 0) {
+      const progress = (alignedLeft - position.left) / position.distance;
+      phase = facingLeft
+        ? returnStart + (leftEdge - returnStart) * (1 - progress)
+        : forwardStart + (rightEdge - forwardStart) * progress;
+    }
     const delay = -phase * walkCycleDuration;
     walker.style.setProperty('--walk-period', `${walkCycleDuration}ms`);
     walker.style.setProperty('--walk-delay', `${delay}ms`);
@@ -178,13 +190,14 @@ if (accordionList && walker && accordionItems.length) {
     return 'is-walking-in';
   };
 
-  const travelWalker = (start, getTarget, finish, { fromHanger, fromWalking, skipJump, shrinkDrop } = {}) => {
+  const travelWalker = (start, getTarget, finish, { fromHanger, fromWalking, skipJump, shrinkDrop, verticalAscent } = {}) => {
     const target = getTarget();
     const pose = travelPose(start, target);
     const jump = pose === 'is-up' && !fromHanger && !skipJump;
     const turn = pose === 'is-dropping' && fromWalking;
     const move = (destination) => {
-      animateWalker(start, destination, pose, () => finish(destination), shrinkDrop && pose === 'is-dropping');
+      const arrival = verticalAscent && pose === 'is-up' ? { ...destination, left: start.left } : destination;
+      animateWalker(start, arrival, pose, () => finish(arrival, pose), shrinkDrop && pose === 'is-dropping');
     };
 
     if (jump || turn) {
@@ -249,6 +262,8 @@ if (accordionList && walker && accordionItems.length) {
     const start = shouldAnimate ? getCharacterPosition() : null;
     const fromHanger = Boolean(state.hangerItem);
     const fromWalking = walker.matches('.is-looping, .is-walking-in');
+    const facingLeft = fromWalking && (walker.classList.contains('is-facing-left') ||
+      (state.motion?.id === 'walker-traverse' && state.motion.effect.getComputedTiming().progress >= .5));
     const walkingItem = previous && state.walkerItem === previous ? nextItem(previous) ?? previous : state.walkerItem;
     stopWalker();
     clearDeparture();
@@ -285,10 +300,12 @@ if (accordionList && walker && accordionItems.length) {
       startWalking(walkingItem);
       return;
     }
-    travelWalker(start, () => getHeadingPosition(walkingItem, { walking: true }), (target) => startWalking(walkingItem, target.left), {
+    const getDestination = () => getHeadingPosition(walkingItem, { walking: true });
+    travelWalker(start, getDestination, (target, pose) => startWalking(walkingItem, target.left, pose === 'is-up' && facingLeft), {
       fromHanger,
       fromWalking,
       shrinkDrop: true,
+      verticalAscent: true,
     });
   };
 
