@@ -58,7 +58,29 @@ body { margin: 0; color: var(--ink); background: var(--paper); font-family: var(
 .masthead { position: relative; display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: clamp(190px, 31vw, 340px); padding: 12px 2.5vw 0; }
 .wordmark,.profile-lockup { position: relative; display: flex; align-items: center; justify-content: flex-start; gap: .1em; width: 100%; margin: 0; font-weight: 800; line-height: .91; letter-spacing: .02em; }
 .wordmark { font-size: clamp(70px, 17vw, 190px); }
-.profile-lockup { margin-top: 2px; font-size: clamp(57px, 14vw, 150px); }
+.profile-title { position: relative; align-self: flex-start; margin-top: 2px; }
+.profile-lockup { width: max-content; font-size: clamp(57px, 14vw, 150px); }
+.github-link {
+  position: absolute;
+  z-index: 2;
+  top: 82%;
+  left: 75%;
+  width: clamp(44px, 15vw, 94px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) rotate(10deg);
+}
+.github-link img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: block;
+  width: 150%;
+  height: auto;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.github-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
 
 .accordion-section { padding: 8px 5vw 40px; }
 .accordion-list { --fole-size: 100px; position: relative; }
